@@ -58,11 +58,11 @@ Sur un hébergement Hostinger qui prend en charge les applications Node.js, conn
 - **Commande d'installation** : `npm ci`
 - **Commande de build** : `npm run build`
 - **Commande de démarrage** : `npm start`
-- **Base** : créez une base MySQL/MariaDB et utilisez son URL de connexion dans `DATABASE_URL`
+- **Base** : créez une base MySQL dans hPanel et configurez `DATABASE_URL` avec ses identifiants; pour la base Hostinger, utilisez `127.0.0.1` comme hôte
 
 Ajoutez dans les variables d'environnement de l'application `DATABASE_URL`, `SESSION_SECRET` (au moins 32 caractères aléatoires) et `NODE_ENV=production`. Ne publiez jamais les valeurs réelles dans GitHub. Si vous souhaitez conserver une contrainte de tirage du premier tour, configurez `TOURNAMENT_FIRST_ROUND_PLAYER` et `TOURNAMENT_FIRST_ROUND_OPPONENTS` dans hPanel; séparez les noms d'adversaires par `|`. Après le premier déploiement, appliquez les migrations avec `npm run db:migrate` et initialisez les tables et tarifs avec `npm run db:seed`. La première visite crée le compte administrateur; choisissez un mot de passe fort. Activez HTTPS avant d'utiliser l'application.
 
-Le déploiement nécessite une offre Hostinger avec exécution d'applications Node.js et une base MySQL/MariaDB accessible depuis cette application. Le nom et les limites des offres peuvent changer : vérifiez ces capacités dans hPanel avant de choisir l'offre.
+Le déploiement nécessite une offre Hostinger compatible avec les applications Node.js et une base MySQL accessible depuis l'application. Hostinger met à jour ses offres et limites; vérifiez les capacités et réglages en vigueur dans hPanel avant le déploiement.
 
 ## Sauvegardes
 
@@ -107,3 +107,4 @@ Le rapport financier de chaque tournoi sépare les frais d'inscription des prix 
 10. Tournois — création, inscriptions, formats, tableaux, scores en sets, programmation des tables, paiements cash, prix, classements, audit et synchronisation hors ligne ajoutés.
 
 Les trente-et-un tests automatisés actuels couvrent les tarifs, les règles de fidélité, la génération des groupes et tableaux, les sets, les classements et la file hors ligne. Lancez-les avec `npm test`. Les tests HTTP qui écrivent dans la base ne sont pas exécutés automatiquement afin de préserver les données du club.
+
