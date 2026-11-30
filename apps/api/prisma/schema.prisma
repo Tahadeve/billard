@@ -1,0 +1,573 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client-v4"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum TableKind {
+  ENGLISH_CLASSIC
+  ARENA
+  SNOOKER
+}
+
+enum GameStatus {
+  ACTIVE
+  COMPLETED
+}
+
+enum TransactionKind {
+  TOKEN_SALE
+  COMPLIMENTARY_TOKENS
+  SNOOKER_GAME
+  PAYMENT
+}
+
+enum UserRole {
+  ADMIN
+  EMPLOYEE
+}
+
+enum SyncOperationKind {
+  START_GAME
+  REPLACE_PLAYERS
+  TOKEN_SALE
+  COMPLIMENTARY_TOKENS
+  FINISH_GAME
+  TOURNAMENT_RESULT
+}
+
+enum SyncOperationStatus {
+  SYNCED
+  CONFLICT
+}
+
+enum LoyaltyTransactionType {
+  EARN
+  REDEEM
+  ADJUSTMENT
+  REVERSAL
+  GAME_EARN
+  CHALLENGE_WIN
+}
+
+enum LoyaltyMemberStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TournamentDiscipline {
+  ENGLISH
+}
+
+enum TournamentFormat {
+  SINGLE_ELIMINATION
+  DOUBLE_ELIMINATION
+  ROUND_ROBIN
+  GROUPS_KNOCKOUT
+  LEAGUE
+}
+
+enum TournamentStatus {
+  DRAFT
+  REGISTRATION_OPEN
+  REGISTRATION_CLOSED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TournamentParticipantStatus {
+  REGISTERED
+  CONFIRMED
+  PAID
+  WITHDRAWN
+  DISQUALIFIED
+}
+
+enum TournamentMatchStatus {
+  PENDING
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  FORFEIT
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  displayName  String
+  passwordHash String
+  role         UserRole @default(EMPLOYEE)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  auditLogs    AuditLog[]
+  loyaltyTransactions LoyaltyTransaction[]
+  rewardRedemptions RewardRedemption[]
+  tournamentsCreated Tournament[]
+}
+
+model BilliardTable {
+  id        String   @id @default(cuid())
+  number    Int      @unique
+  name      String
+  kind      TableKind
+  active    Boolean  @default(true)
+  games     Game[]
+  rewardRedemptions RewardRedemption[]
+  tournamentMatches TournamentMatch[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Settings {
+  id                       String   @id @default("default")
+  venueName                String   @default("Billiard Manager")
+  timezone                 String   @default("Africa/Casablanca")
+  businessStartAt          String   @default("09:00")
+  rateChangeAt             String   @default("17:00")
+  closingAt                String   @default("02:00")
+  englishDayPriceMinor     Int      @default(500)
+  englishEveningPriceMinor Int      @default(600)
+  snookerDayPriceMinor     Int      @default(2500)
+  snookerEveningPriceMinor Int      @default(3000)
+  loyaltyPointsPerToken    Int      @default(1)
+  loyaltyPointsPerGame     Int      @default(10)
+  loyaltyChallengeBonus    Int      @default(25)
+  loyaltyRuleVersions      LoyaltyRuleVersion[]
+  updatedAt                DateTime @updatedAt
+}
+
+model Game {
+  id           String     @id @default(cuid())
+  tableId      String
+  activeTableId String?   @unique
+  clientId     String?    @unique
+  table        BilliardTable @relation(fields: [tableId], references: [id])
+  status       GameStatus @default(ACTIVE)
+  startedAt    DateTime   @default(now())
+  endedAt      DateTime?
+  observations String?
+  snookerPriceMinor Int?
+  players      Player[]
+  tokenSales   TokenSale[]
+  complimentaryTokens ComplimentaryTokens[]
+  rewardRedemptions RewardRedemption[]
+  payments     Payment[]
+  transactions Transaction[]
+  loyaltyMembers GameLoyaltyMember[]
+  challengeWinnerMemberId String?
+  challengeWinner LoyaltyMember? @relation("GameChallengeWinner", fields: [challengeWinnerMemberId], references: [id], onDelete: SetNull)
+  isChallenge Boolean @default(false)
+  pointTransactions LoyaltyTransaction[]
+  createdAt    DateTime   @default(now())
+  @@index([tableId, status])
+  @@index([status, startedAt])
+}
+
+model SyncOperation {
+  id        String              @id
+  kind      SyncOperationKind
+  status    SyncOperationStatus
+  request   Json
+  error     String?
+  createdAt DateTime            @default(now())
+  syncedAt  DateTime?
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String
+  details     Json?
+  occurredAt  DateTime @default(now())
+  @@index([occurredAt])
+  @@index([entityType, entityId, occurredAt])
+}
+
+model Player {
+  id     String @id @default(cuid())
+  gameId String
+  game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  name   String
+  memberId String?
+  member LoyaltyMember? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  @@index([gameId])
+  @@index([memberId])
+}
+
+model TokenSale {
+  id              String   @id @default(cuid())
+  clientId        String?  @unique
+  gameId          String
+  game            Game     @relation(fields: [gameId], references: [id])
+  quantity        Int
+  unitPriceMinor  Int
+  totalMinor      Int
+  soldAt          DateTime @default(now())
+  transactionId   String   @unique
+  transaction     Transaction @relation(fields: [transactionId], references: [id])
+  loyaltyMemberId String?
+  loyaltyMember   LoyaltyMember? @relation(fields: [loyaltyMemberId], references: [id], onDelete: SetNull)
+  reversedAt      DateTime?
+  reversalReason  String? @db.VarChar(500)
+  reversedById    String?
+  loyaltyTransaction LoyaltyTransaction?
+  @@index([gameId, soldAt])
+}
+
+model ComplimentaryTokens {
+  id            String      @id @default(cuid())
+  gameId        String
+  game          Game        @relation(fields: [gameId], references: [id])
+  quantity      Int
+  grantedAt     DateTime    @default(now())
+  transactionId String      @unique
+  transaction   Transaction @relation(fields: [transactionId], references: [id])
+  redemptionId  String? @unique
+  redemption    RewardRedemption? @relation(fields: [redemptionId], references: [id])
+  @@index([gameId, grantedAt])
+}
+
+model Payment {
+  id             String   @id @default(cuid())
+  gameId         String
+  game           Game     @relation(fields: [gameId], references: [id])
+  amountMinor    Int
+  paidAt         DateTime @default(now())
+  idempotencyKey String   @unique
+  transactionId  String   @unique
+  transaction    Transaction @relation(fields: [transactionId], references: [id])
+}
+
+model Transaction {
+  id             String          @id @default(cuid())
+  clientId       String?          @unique
+  gameId         String
+  game           Game             @relation(fields: [gameId], references: [id])
+  kind           TransactionKind
+  quantity       Int?
+  unitPriceMinor Int?
+  amountMinor    Int
+  occurredAt     DateTime         @default(now())
+  tokenSale      TokenSale?
+  complimentaryTokens ComplimentaryTokens?
+  payment        Payment?
+  @@index([occurredAt, kind])
+  @@index([gameId, occurredAt])
+}
+
+model LoyaltyMember {
+  id          String   @id @default(cuid())
+  fullName    String
+  phoneNumber String   @unique
+  status      LoyaltyMemberStatus @default(ACTIVE)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  transactions LoyaltyTransaction[]
+  redemptions RewardRedemption[]
+  tokenSales TokenSale[]
+  games GameLoyaltyMember[]
+  billiardGames Player[]
+  challengesWon Game[] @relation("GameChallengeWinner")
+  tournamentParticipants TournamentParticipant[]
+  @@index([status, createdAt])
+  @@index([fullName])
+}
+
+model LoyaltyRuleVersion {
+  id             String   @id @default(cuid())
+  effectiveAt    DateTime @unique
+  pointsPerToken Int
+  createdAt      DateTime @default(now())
+  createdById    String?
+  settingsId     String   @default("default")
+  settings       Settings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  @@index([effectiveAt])
+}
+
+model GameLoyaltyMember {
+  id        String @id @default(cuid())
+  gameId    String
+  game      Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    LoyaltyMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  addedAt   DateTime @default(now())
+  @@unique([gameId, memberId])
+  @@index([memberId, addedAt])
+}
+
+model LoyaltyReward {
+  id             String   @id @default(cuid())
+  name           String
+  requiredPoints Int      @default(200)
+  rewardTokens   Int      @default(10)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  redemptions    RewardRedemption[]
+  @@index([isActive])
+}
+
+model LoyaltyTransaction {
+  id                  String   @id @default(cuid())
+  memberId            String
+  member              LoyaltyMember @relation(fields: [memberId], references: [id])
+  type                LoyaltyTransactionType
+  points              Int
+  tokenSaleId         String?  @unique
+  tokenSale           TokenSale? @relation(fields: [tokenSaleId], references: [id])
+  rewardRedemptionId  String?  @unique
+  rewardRedemption    RewardRedemption? @relation(fields: [rewardRedemptionId], references: [id])
+  reversalOfId        String?  @unique
+  reversalOf          LoyaltyTransaction? @relation("LoyaltyReversal", fields: [reversalOfId], references: [id])
+  reversedBy          LoyaltyTransaction? @relation("LoyaltyReversal")
+  sourceGameId        String?
+  sourceGame          Game? @relation(fields: [sourceGameId], references: [id], onDelete: SetNull)
+  reason              String? @db.VarChar(500)
+  createdAt           DateTime @default(now())
+  createdById         String?
+  createdBy           User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  @@index([memberId, createdAt])
+  @@index([type, createdAt])
+  @@index([sourceGameId])
+  @@unique([memberId, sourceGameId, type])
+}
+
+model RewardRedemption {
+  id                String   @id @default(cuid())
+  idempotencyKey    String   @unique
+  memberId          String
+  member            LoyaltyMember @relation(fields: [memberId], references: [id])
+  rewardId          String
+  reward            LoyaltyReward @relation(fields: [rewardId], references: [id])
+  gameId            String
+  game              Game @relation(fields: [gameId], references: [id])
+  tableId           String
+  billiardTable     BilliardTable @relation(fields: [tableId], references: [id])
+  pointsUsed        Int
+  freeTokensGranted Int
+  complimentaryTokens ComplimentaryTokens?
+  pointsTransaction LoyaltyTransaction?
+  createdAt         DateTime @default(now())
+  createdById       String?
+  createdBy         User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  @@index([memberId, createdAt])
+  @@index([gameId, createdAt])
+}
+
+model Tournament {
+  id String @id @default(cuid())
+  name String @db.VarChar(120)
+  description String? @db.Text
+  posterUrl String? @db.VarChar(1000)
+  discipline TournamentDiscipline
+  format TournamentFormat
+  startsAt DateTime
+  endsAt DateTime
+  registrationOpensAt DateTime?
+  registrationClosesAt DateTime?
+  startTime String @db.VarChar(5)
+  minParticipants Int @default(2)
+  maxParticipants Int
+  registrationFeeMinor Int @default(0)
+  prizePoolMinor Int @default(0)
+  prizes String? @db.Text
+  rules String? @db.Text
+  status TournamentStatus @default(DRAFT)
+  groupCount Int @default(0)
+  groupSize Int @default(0)
+  qualifiersPerGroup Int @default(2)
+  scoringConfig Json
+  tieBreakers Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String?
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  participants TournamentParticipant[]
+  groups TournamentGroup[]
+  matches TournamentMatch[]
+  payments TournamentPayment[]
+  prizesList TournamentPrize[]
+  standings TournamentStanding[]
+  @@index([status, startsAt])
+}
+
+model TournamentParticipant {
+  id String @id @default(cuid())
+  tournamentId String
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  displayName String @db.VarChar(120)
+  phoneNumber String? @db.VarChar(24)
+  photoUrl String? @db.Text
+  memberId String?
+  member LoyaltyMember? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  status TournamentParticipantStatus @default(REGISTERED)
+  seed Int?
+  joinedAt DateTime @default(now())
+  idempotencyKey String @unique
+  groupMemberships TournamentGroupMember[]
+  matchScores TournamentMatchScore[]
+  matchesAsA TournamentMatch[] @relation("TournamentMatchParticipantA")
+  matchesAsB TournamentMatch[] @relation("TournamentMatchParticipantB")
+  wonMatches TournamentMatch[] @relation("MatchWinner")
+  payments TournamentPayment[]
+  awards TournamentPrizeAward[]
+  standings TournamentStanding[]
+  @@index([tournamentId, status, joinedAt])
+  @@index([memberId])
+}
+
+model TournamentGroup {
+  id String @id @default(cuid())
+  tournamentId String
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  name String @db.VarChar(40)
+  members TournamentGroupMember[]
+  matches TournamentMatch[]
+  @@unique([tournamentId, name])
+}
+
+model TournamentGroupMember {
+  id String @id @default(cuid())
+  groupId String
+  group TournamentGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  participantId String
+  participant TournamentParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  @@unique([groupId, participantId])
+  @@unique([participantId])
+}
+
+model TournamentMatch {
+  id String @id @default(cuid())
+  tournamentId String
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  matchNumber Int
+  phase String @db.VarChar(40)
+  round Int @default(1)
+  groupId String?
+  group TournamentGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  participantAId String?
+  participantA TournamentParticipant? @relation("TournamentMatchParticipantA", fields: [participantAId], references: [id], onDelete: SetNull)
+  participantBId String?
+  participantB TournamentParticipant? @relation("TournamentMatchParticipantB", fields: [participantBId], references: [id], onDelete: SetNull)
+  tableId String?
+  table BilliardTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  scheduledAt DateTime?
+  scheduledEndAt DateTime?
+  startedAt DateTime?
+  status TournamentMatchStatus @default(PENDING)
+  score Json?
+    scoreEntryTokenA String? @unique @db.VarChar(64)
+    scoreEntryTokenB String? @unique @db.VarChar(64)
+    scoreProposal Json?
+    scoreProposalBy String? @db.VarChar(1)
+    scoreProposalAt DateTime?
+    scoreProposalStatus String? @db.VarChar(30)
+  winnerId String?
+  winner TournamentParticipant? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  winnerNextMatchId String?
+  winnerNextMatch TournamentMatch? @relation("WinnerProgression", fields: [winnerNextMatchId], references: [id], onDelete: SetNull)
+  winnerPreviousMatches TournamentMatch[] @relation("WinnerProgression")
+  winnerNextSlot String? @db.VarChar(1)
+  loserNextMatchId String?
+  loserNextMatch TournamentMatch? @relation("LoserProgression", fields: [loserNextMatchId], references: [id], onDelete: SetNull)
+  loserPreviousMatches TournamentMatch[] @relation("LoserProgression")
+  loserNextSlot String? @db.VarChar(1)
+  scores TournamentMatchScore[]
+  revisions TournamentMatchRevision[]
+  @@unique([tournamentId, matchNumber])
+  @@index([tableId, scheduledAt, scheduledEndAt])
+  @@index([participantAId])
+  @@index([participantBId])
+  @@index([tournamentId, phase, round])
+}
+
+model TournamentMatchScore {
+  id String @id @default(cuid())
+  matchId String
+  match TournamentMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  participantId String
+  participant TournamentParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  segmentNumber Int
+  score Int @default(0)
+  framesWon Int @default(0)
+  @@unique([matchId, participantId, segmentNumber])
+}
+
+model TournamentMatchRevision {
+  id String @id @default(cuid())
+  matchId String
+  match TournamentMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  previousScore Json?
+  nextScore Json?
+  reason String @db.VarChar(500)
+  action String @db.VarChar(30)
+  actorUserId String?
+  createdAt DateTime @default(now())
+  @@index([matchId, createdAt])
+}
+
+model TournamentPayment {
+  id String @id @default(cuid())
+  tournamentId String
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  participantId String
+  participant TournamentParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  amountMinor Int
+  method String @default("CASH") @db.VarChar(12)
+  idempotencyKey String @unique
+  paidAt DateTime @default(now())
+  createdById String?
+  @@index([tournamentId, paidAt])
+}
+
+model TournamentPrize {
+  id String @id @default(cuid())
+  tournamentId String
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  place Int
+  name String @db.VarChar(100)
+  valueMinor Int @default(0)
+  awards TournamentPrizeAward[]
+  @@unique([tournamentId, place])
+}
+
+model TournamentPrizeAward {
+  id String @id @default(cuid())
+  prizeId String
+  prize TournamentPrize @relation(fields: [prizeId], references: [id], onDelete: Cascade)
+  participantId String
+  participant TournamentParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  amountMinor Int
+  awardedAt DateTime @default(now())
+  paidAt DateTime?
+  paidById String?
+  idempotencyKey String @unique
+}
+
+model TournamentStanding {
+  id String @id @default(cuid())
+  tournamentId String
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  participantId String
+  participant TournamentParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  groupName String? @db.VarChar(40)
+  played Int @default(0)
+  won Int @default(0)
+  lost Int @default(0)
+  points Int @default(0)
+  frameDifference Int @default(0)
+  position Int @default(0)
+  @@unique([tournamentId, participantId, groupName])
+  @@index([tournamentId, position])
+}

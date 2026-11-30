@@ -1,0 +1,21 @@
+{
+  "name": "billiard-manager",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Application de gestion de salle de billard",
+  "workspaces": ["apps/web", "apps/api"],
+  "scripts": {
+    "dev": "concurrently -n api,web -c green,cyan \"npm run dev -w @billiard-manager/api\" \"npm run dev -w @billiard-manager/web\"",
+    "build": "npm run db:generate && npm run build -w @billiard-manager/api && npm run build -w @billiard-manager/web",
+    "start": "node apps/api/dist/start.js",
+    "test": "npm run test -w @billiard-manager/api && npm run test -w @billiard-manager/web",
+    "db:generate": "npm run db:generate -w @billiard-manager/api",
+    "db:migrate": "npm run db:migrate -w @billiard-manager/api",
+    "db:seed": "npm run db:seed -w @billiard-manager/api",
+    "db:backup": "node scripts/backup.mjs",
+    "db:restore": "node scripts/restore.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
