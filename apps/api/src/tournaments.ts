@@ -118,11 +118,13 @@ export function pairPlayersInFirstRound<T>(
   protectedPositions: readonly number[] = [],
   protectedTargetName = "",
   forbiddenOpponentNames: readonly string[] = [],
+  separatedNames: readonly string[] = [],
 ): T[] {
   const normalize = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const pinned = new Set(protectedPositions);
   const target = normalize(protectedTargetName);
   const forbidden = new Set(forbiddenOpponentNames.map(normalize));
+  const separated = new Set(separatedNames.map(normalize));
   const matches = firstRoundParticipantMatches(items.length, format);
   const result = [...items];
 
@@ -146,7 +148,8 @@ export function pairPlayersInFirstRound<T>(
       swapInto(firstItem, match[0]!);
       swapInto(secondItem, match[1]!);
       const protectsTarget = !target || !candidate.some((item, index) => pinned.has(index) && normalize(getName(item)) !== target && forbidden.has(normalize(getName(item))));
-      if (protectsTarget) {
+      const keepsSeparatedPlayersApart = matches.every(firstRoundMatch => firstRoundMatch.filter(index => separated.has(normalize(getName(candidate[index]!)))).length <= 1);
+      if (protectsTarget && keepsSeparatedPlayersApart) {
         result.splice(0, result.length, ...candidate);
         paired = true;
         break;

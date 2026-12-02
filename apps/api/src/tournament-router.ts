@@ -25,7 +25,7 @@ function makeEarlyRoundsDraw(players: { id: string; displayName: string }[], for
     : shuffleParticipants(players);
   const protectedPositions = targetName && opponents.length ? protectedEarlyRoundPositions(draw, player => player.displayName, targetName, pairingFormat) : [];
   const separated = separatePlayersInFirstRound(draw, player => player.displayName, separatedNames, pairingFormat, protectedPositions);
-  return pairPlayersInFirstRound(separated, player => player.displayName, requiredPairs, pairingFormat, protectedPositions, targetName ?? "", opponents).map(player => player.id);
+  return pairPlayersInFirstRound(separated, player => player.displayName, requiredPairs, pairingFormat, protectedPositions, targetName ?? "", opponents, separatedNames).map(player => player.id);
 }
 const allowedBestOf = new Set([3, 5, 7, 9, 11, 13]);
 
