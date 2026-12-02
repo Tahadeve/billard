@@ -174,6 +174,7 @@ export function shuffleParticipantsAvoidingFirstTwoRounds<T>(
   targetName: string,
   forbiddenOpponentNames: readonly string[],
   format: "bracket" | "roundRobin",
+  giveTargetByeWhenOdd = false,
 ): T[] {
   const shuffled = shuffleParticipants(items);
   const normalize = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -182,7 +183,7 @@ export function shuffleParticipantsAvoidingFirstTwoRounds<T>(
   const targetItem = shuffled.find(item => normalize(getName(item)) === target);
   if (!targetItem || items.length < 2) return shuffled;
   const restrictedItems = shuffled.filter(item => item !== targetItem && forbidden.has(normalize(getName(item))));
-  if (!restrictedItems.length) return shuffled;
+  if (!restrictedItems.length && !(giveTargetByeWhenOdd && items.length % 2 === 1 && format === "bracket")) return shuffled;
   const eligible = shuffleParticipants(shuffled.filter(item => item !== targetItem && !forbidden.has(normalize(getName(item)))));
   const output = Array.from({ length: items.length }) as T[];
 
@@ -214,10 +215,14 @@ export function shuffleParticipantsAvoidingFirstTwoRounds<T>(
     positions.push(participantIndex++);
     podSeats.set(pod, positions);
   }
-  const possiblePods = [...podSeats.values()].filter(positions => positions.length <= eligible.length + 1);
+  const singletonMatches = firstRoundParticipantMatches(items.length, "bracket").filter(match => match.length === 1).map(match => match[0]!);
+  const possiblePods = [...podSeats.values()].filter(positions =>
+    positions.length <= eligible.length + 1 && (!giveTargetByeWhenOdd || !singletonMatches.length || positions.some(position => singletonMatches.includes(position))),
+  );
   if (!possiblePods.length) throw Object.assign(new Error("Cannot keep the selected opponents out of the first two rounds with this participant list"), { status: 409 });
   const protectedPositions = shuffleParticipants(possiblePods)[0]!;
-  const targetPosition = randomInt(protectedPositions.length);
+  const byePositions = protectedPositions.filter(position => singletonMatches.includes(position));
+  const targetPosition = giveTargetByeWhenOdd && byePositions.length ? byePositions[randomInt(byePositions.length)]! : protectedPositions[randomInt(protectedPositions.length)]!;
   output[protectedPositions[targetPosition]!] = targetItem;
   const selectedEligible = shuffleParticipants(eligible).slice(0, protectedPositions.length - 1);
   let eligibleIndex = 0;

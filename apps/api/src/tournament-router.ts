@@ -20,8 +20,8 @@ function makeEarlyRoundsDraw(players: { id: string; displayName: string }[], for
   const opponents = (process.env.TOURNAMENT_FIRST_ROUND_OPPONENTS ?? "").split("|").map(name => name.trim()).filter(Boolean);
   const separatedNames = (process.env.TOURNAMENT_FIRST_ROUND_SEPARATED_PLAYERS ?? "").split("|").map(name => name.trim()).filter(Boolean);
   const requiredPairs = (process.env.TOURNAMENT_FIRST_ROUND_REQUIRED_PAIRS ?? "").split(";").map(pair => pair.split("|").map(name => name.trim()).filter(Boolean)).filter(pair => pair.length === 2) as [string, string][];
-  const draw = targetName && opponents.length
-    ? shuffleParticipantsAvoidingFirstTwoRounds(players, player => player.displayName, targetName, opponents, pairingFormat)
+  const draw = targetName && (opponents.length || players.length % 2 === 1)
+    ? shuffleParticipantsAvoidingFirstTwoRounds(players, player => player.displayName, targetName, opponents, pairingFormat, players.length % 2 === 1 && pairingFormat === "bracket")
     : shuffleParticipants(players);
   const protectedPositions = targetName && opponents.length ? protectedEarlyRoundPositions(draw, player => player.displayName, targetName, pairingFormat) : [];
   const separated = separatePlayersInFirstRound(draw, player => player.displayName, separatedNames, pairingFormat, protectedPositions);
