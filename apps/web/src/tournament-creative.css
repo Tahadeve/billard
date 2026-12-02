@@ -87,6 +87,7 @@
 .tournament-page .tournament-actions{gap:12px;}
 .tournament-page .tournament-actions label{color:#bbccce;font-size:11px;}
 .tournament-page .inline-form label,.tournament-page .prize-config label{color:#bed0d1;font-size:11px;font-weight:650;}
+.tournament-page .tournament-capacity-note{margin-inline-start:auto;color:#9fc6c4;font-size:11px;font-weight:600;}
 .tournament-page .inline-form .participant-player-suggest{position:relative;min-width:190px;}
 .tournament-page .participant-player-suggestions{position:absolute;z-index:20;top:calc(100% + 5px);left:0;right:0;display:grid;max-height:240px;overflow:auto;padding:5px;border:1px solid #587076;border-radius:11px;background:#172328;box-shadow:0 12px 28px #0009;}
 .tournament-page .participant-player-suggestions button{display:flex;justify-content:space-between;gap:10px;width:100%;padding:9px 10px;border:0!important;border-radius:7px!important;background:transparent!important;color:#effafa!important;text-align:left;}
@@ -229,8 +230,8 @@
 
 .tournament-page .participant-filter-bar{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:0 0 14px;padding:14px 16px;border:1px solid #71c9cb35;border-radius:16px;background:linear-gradient(145deg,#26383d,#1d2a2f);box-shadow:inset 0 1px #ffffff0b,0 8px 20px #07101330}
 .tournament-page .participant-filter-bar label{display:grid;gap:6px;min-width:190px;color:#a9c4c7;font-size:11px;font-weight:750;letter-spacing:.04em;text-transform:uppercase}
-.tournament-page .participant-filter-bar select{width:100%;min-height:40px;padding:9px 36px 9px 12px;border:1px solid #5d858a;border-radius:10px;background:#19272b;color:#e6f6f6;font-size:13px;font-weight:650;outline:none}
-.tournament-page .participant-filter-bar select:focus{border-color:#76e4df;box-shadow:0 0 0 3px #61dcd52b}
+.tournament-page .participant-filter-bar select,.tournament-page .participant-filter-bar input{width:100%;min-height:40px;padding:9px 12px;border:1px solid #5d858a;border-radius:10px;background:#19272b;color:#e6f6f6;font-size:13px;font-weight:650;outline:none}
+.tournament-page .participant-filter-bar select:focus,.tournament-page .participant-filter-bar input:focus{border-color:#76e4df;box-shadow:0 0 0 3px #61dcd52b}
 .tournament-page .participant-filter-empty{margin:12px 0;padding:16px;border:1px dashed #63888a88;border-radius:12px;color:#b7cdcf;text-align:center}
 .tournament-page .match-proposal-score{display:block;width:max-content;max-width:100%;margin-top:8px;padding:7px 10px;border:1px solid #d6b56355;border-radius:9px;background:#66521e33;color:#f3d68c;font-size:11px;font-weight:750}
 .tournament-page .match-mobile-score-button{min-height:42px;padding:9px 14px!important;border:1px solid #8cf6ef!important;border-radius:11px!important;background:linear-gradient(135deg,#78ece7,#2bbfc5 60%,#168d9a)!important;color:#092e32!important;font-size:12px!important;font-weight:850!important;box-shadow:0 6px 18px #28c7c244}
