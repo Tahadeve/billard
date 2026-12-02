@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma } from "../generated/client-v4/index.js";
 import { prisma } from "./prisma.js";
-import { distributeGroups, doubleElimination, rankStandings, roundRobinSchedule, shuffleParticipants, shuffleParticipantsAvoidingFirstRound, singleElimination, validateSetScore } from "./tournaments.js";
+import { distributeGroups, doubleElimination, earlyRoundRobinOpponentCount, rankStandings, roundRobinSchedule, shuffleParticipants, shuffleParticipantsAvoidingFirstTwoRounds, singleElimination, validateSetScore } from "./tournaments.js";
 
 type User = { id: string; role: "ADMIN" | "EMPLOYEE" };
 const router = Router();
@@ -14,12 +14,12 @@ const tournamentInclude = {
   prizesList: { include: { awards: { include: { participant: true } } }, orderBy: { place: "asc" as const } },
 };
 const formats = ["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION", "ROUND_ROBIN", "GROUPS_KNOCKOUT", "LEAGUE"] as const;
-function makeFirstRoundDraw(players: { id: string; displayName: string }[], format: string): string[] {
+function makeEarlyRoundsDraw(players: { id: string; displayName: string }[], format: string): string[] {
   const pairingFormat = format === "ROUND_ROBIN" || format === "LEAGUE" ? "roundRobin" : "bracket";
   const targetName = process.env.TOURNAMENT_FIRST_ROUND_PLAYER?.trim();
   const opponents = (process.env.TOURNAMENT_FIRST_ROUND_OPPONENTS ?? "").split("|").map(name => name.trim()).filter(Boolean);
   const draw = targetName && opponents.length
-    ? shuffleParticipantsAvoidingFirstRound(players, player => player.displayName, targetName, opponents, pairingFormat)
+    ? shuffleParticipantsAvoidingFirstTwoRounds(players, player => player.displayName, targetName, opponents, pairingFormat)
     : shuffleParticipants(players);
   return draw.map(player => player.id);
 }
@@ -514,8 +514,44 @@ router.post("/:id/groups/generate", async (request, response, next) => {
       if (players.length < 2) throw Object.assign(new Error("At least two confirmed participants are required"), { status: 409 });
       const count = Math.min(players.length, Number.isInteger(request.body?.groupCount) ? request.body.groupCount : (t.groupCount || Math.ceil(players.length / Math.max(2, t.groupSize || 4))));
       if (!Number.isInteger(count) || count < 1) throw Object.assign(new Error("Group count must be at least one"), { status: 400 });
-      const participantOrder = makeFirstRoundDraw(players, t.format);
+      const participantOrder = shuffleParticipants(players).map(player => player.id);
       const balanced = distributeGroups(participantOrder, count);
+      const targetName = process.env.TOURNAMENT_FIRST_ROUND_PLAYER?.trim();
+      const opponentNames = (process.env.TOURNAMENT_FIRST_ROUND_OPPONENTS ?? "").split("|").map(name => name.trim()).filter(Boolean);
+      if (targetName && opponentNames.length) {
+        const normalize = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        const target = normalize(targetName);
+        const forbidden = new Set(opponentNames.map(normalize));
+        const playerById = new Map(players.map(player => [player.id, player]));
+        const targetGroupIndex = balanced.findIndex(group => group.some(id => normalize(playerById.get(id)?.displayName ?? "") === target));
+        if (targetGroupIndex >= 0) {
+          const targetGroup = balanced[targetGroupIndex]!;
+          const required = earlyRoundRobinOpponentCount(targetGroup.length);
+          const isEligible = (id: string) => {
+            const name = normalize(playerById.get(id)?.displayName ?? "");
+            return name !== target && !forbidden.has(name);
+          };
+          while (targetGroup.filter(isEligible).length < required) {
+            const donor = balanced.flatMap((group, groupIndex) => group.flatMap((id, idIndex) => groupIndex !== targetGroupIndex && isEligible(id) ? [{ groupIndex, idIndex, id }] : []))[0];
+            const restrictedIndex = targetGroup.findIndex(id => {
+              const name = normalize(playerById.get(id)?.displayName ?? "");
+              return name !== target && forbidden.has(name);
+            });
+            if (!donor || restrictedIndex < 0) throw Object.assign(new Error("Cannot keep the selected opponents out of the first two group rounds with this participant list"), { status: 409 });
+            const displaced = targetGroup[restrictedIndex]!;
+            targetGroup[restrictedIndex] = donor.id;
+            balanced[donor.groupIndex]![donor.idIndex] = displaced;
+          }
+          const orderedTargetGroup = shuffleParticipantsAvoidingFirstTwoRounds(
+            targetGroup.map(id => playerById.get(id)!),
+            player => player.displayName,
+            targetName,
+            opponentNames,
+            "roundRobin",
+          ).map(player => player.id);
+          balanced[targetGroupIndex] = orderedTargetGroup;
+        }
+      }
       await tx.tournamentGroup.deleteMany({ where: { tournamentId: t.id } });
       await tx.tournamentMatch.deleteMany({ where: { tournamentId: t.id, phase: "GROUP" } });
       let matchNumber = await tx.tournamentMatch.count({ where: { tournamentId: t.id } });
@@ -527,7 +563,7 @@ router.post("/:id/groups/generate", async (request, response, next) => {
         }
       }
       await tx.tournament.update({ where: { id: t.id }, data: { groupCount: count } });
-      await audit(tx, user(response), "TOURNAMENT_GROUPS_GENERATED", "Tournament", t.id, { groupCount: count, participantCount: players.length, participantOrder });
+      await audit(tx, user(response), "TOURNAMENT_GROUPS_GENERATED", "Tournament", t.id, { groupCount: count, participantCount: players.length, participantOrder: balanced.flat() });
       return tx.tournamentGroup.findMany({ where: { tournamentId: t.id }, include: { members: { include: { participant: true } } } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     response.json(result);
@@ -543,7 +579,7 @@ router.post("/:id/matches/generate", async (request, response, next) => {
       if (players.length < 2) throw Object.assign(new Error("At least two confirmed participants are required"), { status: 409 });
       if (t.format === "GROUPS_KNOCKOUT") throw Object.assign(new Error("Generate groups and complete group matches before knockout qualification"), { status: 409 });
       if (await tx.tournamentMatch.count({ where: { tournamentId: t.id } })) throw Object.assign(new Error("Matches already exist"), { status: 409 });
-      const participantOrder = shuffleParticipants(players.map(p => p.id));
+      const participantOrder = makeEarlyRoundsDraw(players, t.format);
       if (t.format === "SINGLE_ELIMINATION") {
         const created = await createSingleBracket(tx, t.id, participantOrder);
         await audit(tx, user(response), "TOURNAMENT_BRACKET_GENERATED", "Tournament", t.id, { format: t.format, participants: players.length, matches: created.length, participantOrder });
@@ -591,7 +627,7 @@ router.post("/:id/matches/regenerate", async (request, response, next) => {
       if (!canDiscard) throw Object.assign(new Error("Matches can only be regenerated before scheduling or recording real results"), { status: 409 });
       const players = await tx.tournamentParticipant.findMany({ where: { tournamentId: tournament.id, status: { in: ["CONFIRMED", "PAID"] } }, orderBy: [{ seed: "asc" }, { joinedAt: "asc" }] });
       if (players.length < 2) throw Object.assign(new Error("At least two confirmed participants are required"), { status: 409 });
-      const participantOrder = makeFirstRoundDraw(players, tournament.format);
+      const participantOrder = makeEarlyRoundsDraw(players, tournament.format);
       await tx.tournamentMatch.deleteMany({ where: { tournamentId: tournament.id } });
       await tx.tournamentStanding.deleteMany({ where: { tournamentId: tournament.id } });
       let generated;
@@ -1029,3 +1065,4 @@ export async function applyOfflineTournamentResult(tx: Prisma.TransactionClient,
   await rebuildStandings(tx, match.tournamentId);
   return updated;
 }
+
