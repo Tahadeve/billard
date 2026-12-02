@@ -64,6 +64,17 @@ Ajoutez dans les variables d'environnement de l'application `DATABASE_URL`, `SES
 
 Le déploiement nécessite une offre Hostinger compatible avec les applications Node.js et une base MySQL accessible depuis l'application. Hostinger met à jour ses offres et limites; vérifiez les capacités et réglages en vigueur dans hPanel avant le déploiement.
 
+## Hébergement gratuit sur Render et TiDB Cloud
+
+Le fichier `render.yaml` configure l'application comme un service Node.js gratuit sur Render; l'interface et l'API sont servies par le même processus. Pour créer une base de données gratuite compatible avec Prisma/MySQL:
+
+1. Créez une instance MySQL-compatible TiDB Cloud Starter et copiez sa chaîne de connexion Prisma avec `?sslaccept=strict`.
+2. Sur Render, créez un Blueprint depuis le dépôt GitHub `Tahadeve/billard` et la branche `main`.
+3. Quand Render le demande, collez la chaîne TiDB dans `DATABASE_URL`. `SESSION_SECRET` est généré automatiquement; les migrations et les données initiales sont appliquées au démarrage.
+4. À la fin du déploiement, ouvrez l'URL `onrender.com` du service. Ajoutez dans son tableau de bord les variables des règles de tournoi si vous souhaitez conserver le tirage personnalisé.
+
+Le forfait gratuit est conçu pour les projets de loisir: Render met le service en veille après 15 minutes sans trafic, ce qui peut rendre la première ouverture lente. TiDB Cloud Starter applique des quotas mensuels gratuits. Gardez une sauvegarde des données importantes; cette configuration n'offre pas de garantie de disponibilité ni de sauvegarde de production.
+
 ## Sauvegardes
 
 `npm run db:backup` crée une sauvegarde SQL compressée dans `backups/`. Le dossier est ignoré par Git. Pour restaurer une sauvegarde, exécutez `npm run db:restore -- backups/nom-de-la-sauvegarde.sql.gz`; la commande demande de saisir `RESTORE billiard_manager` car elle remplace les tables de la base configurée. Gardez une copie supplémentaire sur un support distinct pour vous protéger d'une panne du disque local.
