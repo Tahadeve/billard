@@ -13,36 +13,15 @@ export function shuffleParticipants<T>(items: readonly T[]): T[] {
   return shuffled;
 }
 
-function firstRoundPairPositions(count: number, format: "bracket" | "roundRobin"): [number, number][] {
-  if (format === "roundRobin") {
-    const rotatingCount = count % 2 ? count + 1 : count;
-    const pairs: [number, number][] = [];
-    for (let index = 0; index < rotatingCount / 2; index++) {
-      const other = rotatingCount - index - 1;
-      if (index < count && other < count) pairs.push([index, other]);
-    }
-    return pairs;
-  }
-
-  const size = 2 ** Math.ceil(Math.log2(count));
-  const byeCount = size - count;
-  const byeIndexes = new Set(Array.from({ length: byeCount }, (_, index) => Math.floor((index * (size - 1)) / Math.max(1, byeCount - 1))));
-  const positions: (number | null)[] = [];
-  let participantPosition = 0;
-  for (let index = 0; index < size; index++) {
-    if (byeIndexes.has(index)) positions.push(null);
-    else positions.push(participantPosition++);
-  }
-  const pairs: [number, number][] = [];
-  for (let index = 0; index < size; index += 2) {
-    const a = positions[index], b = positions[index + 1];
-    if (a !== null && a !== undefined && b !== null && b !== undefined) pairs.push([a, b]);
-  }
-  return pairs;
+/** Return how many early opponents a round-robin draw needs to keep clear. */
+export function earlyRoundRobinOpponentCount(count: number): number {
+  if (count < 2) return 0;
+  if (count === 2) return 1;
+  return count % 2 === 0 ? 2 : 1;
 }
 
-/** Shuffle a draw while ensuring a named player avoids specified opponents in round one. */
-export function shuffleParticipantsAvoidingFirstRound<T>(
+/** Shuffle a draw so a named player cannot meet specified opponents in its first two rounds. */
+export function shuffleParticipantsAvoidingFirstTwoRounds<T>(
   items: readonly T[],
   getName: (item: T) => string,
   targetName: string,
@@ -55,18 +34,54 @@ export function shuffleParticipantsAvoidingFirstRound<T>(
   const forbidden = new Set(forbiddenOpponentNames.map(normalize));
   const targetItem = shuffled.find(item => normalize(getName(item)) === target);
   if (!targetItem || items.length < 2) return shuffled;
-  const eligibleOpponents = shuffleParticipants(shuffled.filter(item => item !== targetItem && !forbidden.has(normalize(getName(item)))));
-  const pairs = firstRoundPairPositions(items.length, format);
-  if (!eligibleOpponents.length || !pairs.length) return shuffled;
-
-  const opponentItem = eligibleOpponents[0]!;
-  const [a, b] = shuffleParticipants(pairs)[0]!;
-  const result = shuffleParticipants(items.filter(item => item !== targetItem && item !== opponentItem));
+  const restrictedItems = shuffled.filter(item => item !== targetItem && forbidden.has(normalize(getName(item))));
+  if (!restrictedItems.length) return shuffled;
+  const eligible = shuffleParticipants(shuffled.filter(item => item !== targetItem && !forbidden.has(normalize(getName(item)))));
   const output = Array.from({ length: items.length }) as T[];
-  output[a] = targetItem;
-  output[b] = opponentItem;
-  let rest = 0;
-  for (let index = 0; index < output.length; index++) if (index !== a && index !== b) output[index] = result[rest++]!;
+
+  if (format === "roundRobin") {
+    const opponentCount = earlyRoundRobinOpponentCount(items.length);
+    if (eligible.length < opponentCount) throw Object.assign(new Error("Cannot keep the selected opponents out of the first two rounds with this participant list"), { status: 409 });
+    output[0] = targetItem;
+    const protectedIndexes = items.length % 2 === 0
+      ? items.length === 2 ? [1] : [items.length - 2, items.length - 1]
+      : items.length >= 3 ? [items.length - 1] : [];
+    protectedIndexes.forEach((index, offset) => { output[index] = eligible[offset]!; });
+    const usedEligible = new Set(eligible.slice(0, protectedIndexes.length));
+    const remaining = shuffleParticipants(shuffled.filter(item => item !== targetItem && !usedEligible.has(item)));
+    let next = 0;
+    for (let index = 1; index < output.length; index++) if (output[index] === undefined) output[index] = remaining[next++]!;
+    return output;
+  }
+
+  const size = 2 ** Math.ceil(Math.log2(items.length));
+  const byeCount = size - items.length;
+  const byeIndexes = new Set(Array.from({ length: byeCount }, (_, index) => Math.floor((index * (size - 1)) / Math.max(1, byeCount - 1))));
+  const slotsPerEarlyPod = Math.min(4, size);
+  const podSeats = new Map<number, number[]>();
+  let participantIndex = 0;
+  for (let slot = 0; slot < size; slot++) {
+    if (byeIndexes.has(slot)) continue;
+    const pod = Math.floor(slot / slotsPerEarlyPod);
+    const positions = podSeats.get(pod) ?? [];
+    positions.push(participantIndex++);
+    podSeats.set(pod, positions);
+  }
+  const possiblePods = [...podSeats.values()].filter(positions => positions.length <= eligible.length + 1);
+  if (!possiblePods.length) throw Object.assign(new Error("Cannot keep the selected opponents out of the first two rounds with this participant list"), { status: 409 });
+  const protectedPositions = shuffleParticipants(possiblePods)[0]!;
+  const targetPosition = randomInt(protectedPositions.length);
+  output[protectedPositions[targetPosition]!] = targetItem;
+  const selectedEligible = shuffleParticipants(eligible).slice(0, protectedPositions.length - 1);
+  let eligibleIndex = 0;
+  for (let position = 0; position < protectedPositions.length; position++) {
+    const participantPosition = protectedPositions[position]!;
+    if (position !== targetPosition) output[participantPosition] = selectedEligible[eligibleIndex++]!;
+  }
+  const protectedItems = new Set([targetItem, ...selectedEligible]);
+  const remaining = shuffleParticipants(shuffled.filter(item => !protectedItems.has(item)));
+  let next = 0;
+  for (let index = 0; index < output.length; index++) if (output[index] === undefined) output[index] = remaining[next++]!;
   return output;
 }
 
@@ -262,3 +277,4 @@ export function rankStandings(rows: StandingInput[], tieBreakers: ("wins" | "poi
     return a.id.localeCompare(b.id);
   });
 }
+
