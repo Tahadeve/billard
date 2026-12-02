@@ -109,6 +109,54 @@ export function separatePlayersInFirstRound<T>(
   throw Object.assign(new Error("Cannot separate the selected players in the first round with this participant list"), { status: 409 });
 }
 
+/** Put each configured pair into the same first-round fixture without breaking protected positions. */
+export function pairPlayersInFirstRound<T>(
+  items: readonly T[],
+  getName: (item: T) => string,
+  requiredPairs: readonly (readonly [string, string])[],
+  format: "bracket" | "roundRobin",
+  protectedPositions: readonly number[] = [],
+  protectedTargetName = "",
+  forbiddenOpponentNames: readonly string[] = [],
+): T[] {
+  const normalize = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const pinned = new Set(protectedPositions);
+  const target = normalize(protectedTargetName);
+  const forbidden = new Set(forbiddenOpponentNames.map(normalize));
+  const matches = firstRoundParticipantMatches(items.length, format);
+  const result = [...items];
+
+  for (const [firstName, secondName] of requiredPairs) {
+    const first = normalize(firstName), second = normalize(secondName);
+    const firstIndex = result.findIndex(item => normalize(getName(item)) === first);
+    const secondIndex = result.findIndex(item => normalize(getName(item)) === second);
+    if (firstIndex < 0 || secondIndex < 0) continue;
+    if (matches.some(match => match.includes(firstIndex) && match.includes(secondIndex))) continue;
+
+    let paired = false;
+    for (const match of matches) {
+      if (match.length !== 2 || match.some(index => pinned.has(index))) continue;
+      const candidate = [...result];
+      const swapInto = (item: T, destination: number) => {
+        const source = candidate.indexOf(item);
+        [candidate[source], candidate[destination]] = [candidate[destination]!, candidate[source]!];
+      };
+      const firstItem = candidate[firstIndex]!;
+      const secondItem = candidate[secondIndex]!;
+      swapInto(firstItem, match[0]!);
+      swapInto(secondItem, match[1]!);
+      const protectsTarget = !target || !candidate.some((item, index) => pinned.has(index) && normalize(getName(item)) !== target && forbidden.has(normalize(getName(item))));
+      if (protectsTarget) {
+        result.splice(0, result.length, ...candidate);
+        paired = true;
+        break;
+      }
+    }
+    if (!paired) throw Object.assign(new Error(`Cannot pair ${firstName} and ${secondName} in the first round while preserving the protected draw`), { status: 409 });
+  }
+  return result;
+}
+
 /** Return how many early opponents a round-robin draw needs to keep clear. */
 export function earlyRoundRobinOpponentCount(count: number): number {
   if (count < 2) return 0;

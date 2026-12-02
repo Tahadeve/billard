@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma } from "../generated/client-v4/index.js";
 import { prisma } from "./prisma.js";
-import { distributeGroups, doubleElimination, earlyRoundRobinOpponentCount, protectedEarlyRoundPositions, rankStandings, roundRobinSchedule, separatePlayersInFirstRound, shuffleParticipants, shuffleParticipantsAvoidingFirstTwoRounds, singleElimination, validateSetScore } from "./tournaments.js";
+import { distributeGroups, doubleElimination, earlyRoundRobinOpponentCount, pairPlayersInFirstRound, protectedEarlyRoundPositions, rankStandings, roundRobinSchedule, separatePlayersInFirstRound, shuffleParticipants, shuffleParticipantsAvoidingFirstTwoRounds, singleElimination, validateSetScore } from "./tournaments.js";
 
 type User = { id: string; role: "ADMIN" | "EMPLOYEE" };
 const router = Router();
@@ -19,11 +19,13 @@ function makeEarlyRoundsDraw(players: { id: string; displayName: string }[], for
   const targetName = process.env.TOURNAMENT_FIRST_ROUND_PLAYER?.trim();
   const opponents = (process.env.TOURNAMENT_FIRST_ROUND_OPPONENTS ?? "").split("|").map(name => name.trim()).filter(Boolean);
   const separatedNames = (process.env.TOURNAMENT_FIRST_ROUND_SEPARATED_PLAYERS ?? "").split("|").map(name => name.trim()).filter(Boolean);
+  const requiredPairs = (process.env.TOURNAMENT_FIRST_ROUND_REQUIRED_PAIRS ?? "").split(";").map(pair => pair.split("|").map(name => name.trim()).filter(Boolean)).filter(pair => pair.length === 2) as [string, string][];
   const draw = targetName && opponents.length
     ? shuffleParticipantsAvoidingFirstTwoRounds(players, player => player.displayName, targetName, opponents, pairingFormat)
     : shuffleParticipants(players);
   const protectedPositions = targetName && opponents.length ? protectedEarlyRoundPositions(draw, player => player.displayName, targetName, pairingFormat) : [];
-  return separatePlayersInFirstRound(draw, player => player.displayName, separatedNames, pairingFormat, protectedPositions).map(player => player.id);
+  const separated = separatePlayersInFirstRound(draw, player => player.displayName, separatedNames, pairingFormat, protectedPositions);
+  return pairPlayersInFirstRound(separated, player => player.displayName, requiredPairs, pairingFormat, protectedPositions, targetName ?? "", opponents).map(player => player.id);
 }
 const allowedBestOf = new Set([3, 5, 7, 9, 11, 13]);
 
