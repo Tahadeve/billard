@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma } from "../generated/client-v4/index.js";
 import { prisma } from "./prisma.js";
-import { distributeGroups, doubleElimination, earlyRoundRobinOpponentCount, rankStandings, roundRobinSchedule, shuffleParticipants, shuffleParticipantsAvoidingFirstTwoRounds, singleElimination, validateSetScore } from "./tournaments.js";
+import { distributeGroups, doubleElimination, earlyRoundRobinOpponentCount, protectedEarlyRoundPositions, rankStandings, roundRobinSchedule, separatePlayersInFirstRound, shuffleParticipants, shuffleParticipantsAvoidingFirstTwoRounds, singleElimination, validateSetScore } from "./tournaments.js";
 
 type User = { id: string; role: "ADMIN" | "EMPLOYEE" };
 const router = Router();
@@ -18,10 +18,12 @@ function makeEarlyRoundsDraw(players: { id: string; displayName: string }[], for
   const pairingFormat = format === "ROUND_ROBIN" || format === "LEAGUE" ? "roundRobin" : "bracket";
   const targetName = process.env.TOURNAMENT_FIRST_ROUND_PLAYER?.trim();
   const opponents = (process.env.TOURNAMENT_FIRST_ROUND_OPPONENTS ?? "").split("|").map(name => name.trim()).filter(Boolean);
+  const separatedNames = (process.env.TOURNAMENT_FIRST_ROUND_SEPARATED_PLAYERS ?? "").split("|").map(name => name.trim()).filter(Boolean);
   const draw = targetName && opponents.length
     ? shuffleParticipantsAvoidingFirstTwoRounds(players, player => player.displayName, targetName, opponents, pairingFormat)
     : shuffleParticipants(players);
-  return draw.map(player => player.id);
+  const protectedPositions = targetName && opponents.length ? protectedEarlyRoundPositions(draw, player => player.displayName, targetName, pairingFormat) : [];
+  return separatePlayersInFirstRound(draw, player => player.displayName, separatedNames, pairingFormat, protectedPositions).map(player => player.id);
 }
 const allowedBestOf = new Set([3, 5, 7, 9, 11, 13]);
 
@@ -518,13 +520,16 @@ router.post("/:id/groups/generate", async (request, response, next) => {
       const balanced = distributeGroups(participantOrder, count);
       const targetName = process.env.TOURNAMENT_FIRST_ROUND_PLAYER?.trim();
       const opponentNames = (process.env.TOURNAMENT_FIRST_ROUND_OPPONENTS ?? "").split("|").map(name => name.trim()).filter(Boolean);
+      const separatedNames = (process.env.TOURNAMENT_FIRST_ROUND_SEPARATED_PLAYERS ?? "").split("|").map(name => name.trim()).filter(Boolean);
+      const playerById = new Map(players.map(player => [player.id, player]));
+      let protectedGroupIndex = -1;
       if (targetName && opponentNames.length) {
         const normalize = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
         const target = normalize(targetName);
         const forbidden = new Set(opponentNames.map(normalize));
-        const playerById = new Map(players.map(player => [player.id, player]));
         const targetGroupIndex = balanced.findIndex(group => group.some(id => normalize(playerById.get(id)?.displayName ?? "") === target));
         if (targetGroupIndex >= 0) {
+          protectedGroupIndex = targetGroupIndex;
           const targetGroup = balanced[targetGroupIndex]!;
           const required = earlyRoundRobinOpponentCount(targetGroup.length);
           const isEligible = (id: string) => {
@@ -550,6 +555,14 @@ router.post("/:id/groups/generate", async (request, response, next) => {
             "roundRobin",
           ).map(player => player.id);
           balanced[targetGroupIndex] = orderedTargetGroup;
+        }
+      }
+      if (separatedNames.length) {
+        for (let groupIndex = 0; groupIndex < balanced.length; groupIndex++) {
+          const groupPlayers = balanced[groupIndex]!.map(id => playerById.get(id)!);
+          const protectTarget = groupIndex === protectedGroupIndex ? targetName ?? "" : "";
+          const protectedPositions = protectTarget ? protectedEarlyRoundPositions(groupPlayers, player => player.displayName, protectTarget, "roundRobin") : [];
+          balanced[groupIndex] = separatePlayersInFirstRound(groupPlayers, player => player.displayName, separatedNames, "roundRobin", protectedPositions).map(player => player.id);
         }
       }
       await tx.tournamentGroup.deleteMany({ where: { tournamentId: t.id } });

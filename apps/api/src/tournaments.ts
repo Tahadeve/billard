@@ -13,6 +13,102 @@ export function shuffleParticipants<T>(items: readonly T[]): T[] {
   return shuffled;
 }
 
+function firstRoundParticipantMatches(count: number, format: "bracket" | "roundRobin"): number[][] {
+  if (format === "roundRobin") {
+    const rotatingCount = count % 2 ? count + 1 : count;
+    const matches: number[][] = [];
+    for (let index = 0; index < rotatingCount / 2; index++) {
+      const pair = [index, rotatingCount - index - 1].filter(position => position < count);
+      if (pair.length) matches.push(pair);
+    }
+    return matches;
+  }
+
+  const size = 2 ** Math.ceil(Math.log2(count));
+  const byeCount = size - count;
+  const byeIndexes = new Set(Array.from({ length: byeCount }, (_, index) => Math.floor((index * (size - 1)) / Math.max(1, byeCount - 1))));
+  const matches: number[][] = [];
+  let participantIndex = 0;
+  for (let slot = 0; slot < size; slot += 2) {
+    const pair: number[] = [];
+    for (let seat = slot; seat < Math.min(slot + 2, size); seat++) if (!byeIndexes.has(seat)) pair.push(participantIndex++);
+    if (pair.length) matches.push(pair);
+  }
+  return matches;
+}
+
+/** Positions that must stay fixed so the configured target keeps its protected early-round path. */
+export function protectedEarlyRoundPositions<T>(items: readonly T[], getName: (item: T) => string, targetName: string, format: "bracket" | "roundRobin"): number[] {
+  const normalize = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const targetIndex = items.findIndex(item => normalize(getName(item)) === normalize(targetName));
+  if (targetIndex < 0 || !items.length) return [];
+
+  if (format === "roundRobin") {
+    const rotating: (number | null)[] = Array.from({ length: items.length }, (_, index) => index);
+    if (rotating.length % 2) rotating.push(null);
+    const protectedPositions = new Set([targetIndex]);
+    for (let round = 0; round < Math.min(2, rotating.length - 1); round++) {
+      for (let index = 0; index < rotating.length / 2; index++) {
+        const left = rotating[index], right = rotating[rotating.length - 1 - index];
+        if (left === targetIndex && right !== null) protectedPositions.add(right);
+        else if (right === targetIndex && left !== null) protectedPositions.add(left);
+      }
+      const fixed = rotating[0]!;
+      const tail = rotating.slice(1);
+      tail.unshift(tail.pop()!);
+      rotating.splice(0, rotating.length, fixed, ...tail);
+    }
+    return [...protectedPositions];
+  }
+
+  const size = 2 ** Math.ceil(Math.log2(items.length));
+  const byeCount = size - items.length;
+  const byeIndexes = new Set(Array.from({ length: byeCount }, (_, index) => Math.floor((index * (size - 1)) / Math.max(1, byeCount - 1))));
+  const slotsPerPod = Math.min(4, size);
+  let targetPod = -1;
+  let participantIndex = 0;
+  const podPositions = new Map<number, number[]>();
+  for (let slot = 0; slot < size; slot++) {
+    if (byeIndexes.has(slot)) continue;
+    const pod = Math.floor(slot / slotsPerPod);
+    const positions = podPositions.get(pod) ?? [];
+    positions.push(participantIndex);
+    podPositions.set(pod, positions);
+    if (participantIndex === targetIndex) targetPod = pod;
+    participantIndex++;
+  }
+  return targetPod < 0 ? [] : podPositions.get(targetPod) ?? [];
+}
+
+/** Move designated players between first-round matches until no designated pair faces each other. */
+export function separatePlayersInFirstRound<T>(
+  items: readonly T[],
+  getName: (item: T) => string,
+  separatedNames: readonly string[],
+  format: "bracket" | "roundRobin",
+  protectedPositions: readonly number[] = [],
+): T[] {
+  const normalize = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const separated = new Set(separatedNames.map(normalize));
+  const isSeparated = (item: T) => separated.has(normalize(getName(item)));
+  const result = [...items];
+  if (separated.size < 2 || !result.some(isSeparated)) return result;
+  const matches = firstRoundParticipantMatches(result.length, format);
+  const pinned = new Set(protectedPositions);
+
+  for (let attempt = 0; attempt <= result.length; attempt++) {
+    const conflict = matches.find(match => match.filter(index => isSeparated(result[index]!)).length > 1);
+    if (!conflict) return result;
+    const movingIndex = conflict.find(index => isSeparated(result[index]!) && !pinned.has(index));
+    if (movingIndex === undefined) throw Object.assign(new Error("Cannot separate the selected players in the first round with this participant list"), { status: 409 });
+    const donorMatch = matches.find(match => match !== conflict && !match.some(index => isSeparated(result[index]!)) && match.some(index => !pinned.has(index)));
+    const donorIndex = donorMatch?.find(index => !pinned.has(index));
+    if (donorIndex === undefined) throw Object.assign(new Error("Cannot separate the selected players in the first round with this participant list"), { status: 409 });
+    [result[movingIndex], result[donorIndex]] = [result[donorIndex]!, result[movingIndex]!];
+  }
+  throw Object.assign(new Error("Cannot separate the selected players in the first round with this participant list"), { status: 409 });
+}
+
 /** Return how many early opponents a round-robin draw needs to keep clear. */
 export function earlyRoundRobinOpponentCount(count: number): number {
   if (count < 2) return 0;
