@@ -420,21 +420,16 @@ app.get("/api/loyalty/members", async (request, response, next) => {
 app.get("/api/players", async (_request, response, next) => {
   try {
     const [members, participants, unlinkedGames, hiddenEntries] = await Promise.all([prisma.loyaltyMember.findMany({
-      where: { status: "ACTIVE" },
       orderBy: { fullName: "asc" },
-      take: 500,
       include: {
         billiardGames: {
           where: { game: { status: "COMPLETED" } },
           orderBy: { game: { startedAt: "desc" } },
-          take: 5000,
           include: { game: { select: { id: true, startedAt: true, endedAt: true, isChallenge: true, challengeWinnerMemberId: true, table: { select: { name: true } }, players: { select: { name: true, memberId: true } } } } },
         },
       },
     }), prisma.tournamentParticipant.findMany({
-      where: { status: { not: "WITHDRAWN" } },
       orderBy: { joinedAt: "desc" },
-      take: 5000,
       include: {
         member: { select: { id: true, fullName: true, phoneNumber: true } },
         tournament: { select: { id: true, name: true, startsAt: true, status: true } },
@@ -442,7 +437,7 @@ app.get("/api/players", async (_request, response, next) => {
         matchesAsA: { where: { phase: "FINAL" }, select: { winnerId: true } },
         matchesAsB: { where: { phase: "FINAL" }, select: { winnerId: true } },
       },
-    }), prisma.game.findMany({ where: { status: "COMPLETED", players: { some: { memberId: null } } }, orderBy: { startedAt: "desc" }, take: 5000, select: { id: true, startedAt: true, endedAt: true, isChallenge: true, challengeWinnerMemberId: true, table: { select: { name: true } }, players: { select: { id: true, name: true, memberId: true } } } }), prisma.auditLog.findMany({ where: { entityType: "PlayerDirectoryEntry", action: "PLAYER_DIRECTORY_HIDDEN" }, select: { entityId: true } })]);
+    }), prisma.game.findMany({ where: { status: { in: ["ACTIVE", "COMPLETED"] }, players: { some: { memberId: null } } }, orderBy: { startedAt: "desc" }, select: { id: true, status: true, startedAt: true, endedAt: true, isChallenge: true, challengeWinnerMemberId: true, table: { select: { name: true } }, players: { select: { id: true, name: true, memberId: true } } } }), prisma.auditLog.findMany({ where: { entityType: "PlayerDirectoryEntry", action: "PLAYER_DIRECTORY_HIDDEN" }, select: { entityId: true } })]);
     type PlayerDirectoryRecord = {
       id: string; loyaltyMemberId: string | null; fullName: string; phoneNumber: string; photoUrl: string | null; createdAt: Date; pointsBalance: number;
       billiardGames: typeof members[number]["billiardGames"];
@@ -479,7 +474,7 @@ app.get("/api/players", async (_request, response, next) => {
         player = { id: `player:${key}`, loyaltyMemberId: null, fullName: billiardPlayer.name, phoneNumber: "", photoUrl: null, createdAt: game.startedAt, pointsBalance: 0, billiardGames: [], tournamentParticipants: [], titles: [] };
         directory.set(key, player);
       }
-      if (!player.billiardGames.some((link) => link.game.id === game.id)) player.billiardGames.push({ id: billiardPlayer.id, name: billiardPlayer.name, memberId: null, gameId: game.id, game });
+      if (game.status === "COMPLETED" && !player.billiardGames.some((link) => link.game.id === game.id)) player.billiardGames.push({ id: billiardPlayer.id, name: billiardPlayer.name, memberId: null, gameId: game.id, game });
     }
     const hiddenKeys = new Set(hiddenEntries.map((entry) => entry.entityId));
     response.json([...directory.entries()].filter(([key]) => !hiddenKeys.has(key)).map(([, player]) => {
@@ -1156,3 +1151,4 @@ class RouteError extends Error {
 }
 
 export { app };
+
